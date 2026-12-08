@@ -1,6 +1,48 @@
 # ecom-ms-project — Plateforme E-Commerce Microservices
 
-Application back-end basée sur une architecture microservices (Spring Boot / Spring Cloud) pour la gestion des clients, des produits et de la facturation.
+Application e-commerce avec frontend Angular et six services Spring Cloud pour gérer les clients, les produits et la facturation.
+
+## Déploiement Docker sur une VM OCI
+
+Depuis la racine du dépôt sur une VM équipée de Docker Engine et de Docker Compose v2, lancez les sept conteneurs.
+
+```sh
+docker compose up -d --build
+docker compose ps
+```
+
+Attendez que les sept conteneurs soient `healthy`, puis ouvrez `http://<IP_PUBLIQUE_VM>:8080/`. Autorisez le TCP entrant sur `8080` pour les visiteurs de la démo dans les règles réseau OCI et le pare-feu de la VM. Le Compose publie uniquement le port HTTP du frontend. Pour choisir un autre port, utilisez par exemple `FRONTEND_PORT=8090 docker compose up -d --build`.
+
+Nginx retire le préfixe `/api` et transmet les appels à `gateway-service:8888`. Les services Spring communiquent sur le réseau Compose par leurs noms de service. Config Server lit le dossier `config-repo/` en mode `native`. Billing utilise Customer et Inventory pour vérifier les références et le stock. [Réseau Docker Compose](https://docs.docker.com/reference/compose-file/services/), [mode natif de Spring Cloud Config](https://docs.spring.io/spring-cloud-config/reference/server/environment-repository/file-system-backend.html)
+
+### Logs et arrêt
+
+```sh
+docker compose logs --tail=100
+docker compose logs -f frontend gateway-service billing-service
+docker compose down
+```
+
+Quittez le suivi des logs avec `Ctrl+C` avant d’exécuter la commande d’arrêt.
+
+`docker compose down` conserve les volumes nommés `customer-data`, `inventory-data` et `billing-data`. Relancez le projet depuis la même configuration Compose pour retrouver les bases H2 sur disque. Hibernate met à jour le schéma et chaque service métier charge ses exemples uniquement quand sa table principale est vide. [Comportement de docker compose down](https://docs.docker.com/reference/cli/docker/compose/down/)
+
+### Vérifier la facture et la persistance
+
+Dans le frontend, ouvrez **Factures**, saisissez `1` et cliquez sur **Rechercher**. Sur une stack neuve, la facture de démonstration doit afficher son client et ses produits. Créez ensuite un client dans l’onglet **Clients**, puis recréez le conteneur correspondant.
+
+```sh
+docker compose up -d --force-recreate --no-deps customer-service
+docker compose ps customer-service
+```
+
+Attendez le statut `healthy`. Rechargez **Clients** dans le navigateur et vérifiez que le client créé est toujours présent.
+
+### Tests effectués
+
+- `docker compose config --quiet` et `docker compose up -d --build` exécutés sur Docker Desktop en mode Linux. La commande a construit les sept images depuis les Dockerfiles du dépôt et lancé la stack depuis un état sans conteneur.
+- Sur la stack standard, les sept conteneurs étaient `healthy`, seul le frontend publiait un port et chaque service métier écrivait son fichier H2 sur son volume. Chromium a ouvert la facture n° 1 via Nginx et la Gateway. Le client créé depuis l’interface a conservé son identifiant après `docker compose up -d --force-recreate --no-deps customer-service`, sans duplication des données initiales.
+- L’arrêt d’une instance de validation isolée avec `docker compose down` a conservé ses trois volumes nommés. Le déploiement sur une VM OCI reste à vérifier.
 
 ---
 
@@ -63,11 +105,21 @@ spring:
             - id: r1
               uri: lb://CUSTOMER-SERVICE
               predicates:
-                - Path= /customers/**
+                - Path=/customers/**
+              filters:
+                - PrefixPath=/api
             - id: r2
               uri: lb://INVENTORY-SERVICE
               predicates:
-                - Path= /products/**
+                - Path=/products/**
+              filters:
+                - PrefixPath=/api
+            - id: billing-api
+              uri: lb://BILLING-SERVICE
+              predicates:
+                - Path=/BILLING-SERVICE/bills,/BILLING-SERVICE/bills/**
+              filters:
+                - StripPrefix=1
 ```
 
 `GET http://localhost:8888/customers` :
@@ -98,11 +150,11 @@ DiscoveryClientRouteDefinitionLocator locator(
 }
 ```
 
-`GET http://localhost:8888/CUSTOMER-SERVICE/customers` :
+`GET http://localhost:8888/CUSTOMER-SERVICE/api/customers` :
 
 ![Routage dynamique CUSTOMER-SERVICE](<screens/Capture d'écran 2026-11-21 175249.png>)
 
-`GET http://localhost:8888/INVENTORY-SERVICE/products` :
+`GET http://localhost:8888/INVENTORY-SERVICE/api/products` :
 
 ![Routage dynamique INVENTORY-SERVICE](<screens/Capture d'écran 2026-11-21 175309.png>)
 
@@ -113,6 +165,7 @@ Service de facturation communiquant avec `customer-service` et `inventory-servic
 - Entités `Bill` (`@Transient Customer`) et `ProductItem` (`@Transient Product`, `@JsonProperty(access = WRITE_ONLY)` sur `bill`).
 - Clients déclaratifs `CustomerRestClient` (`customer-service`) et `ProductRestClient` (`inventory-service`).
 - Endpoint `GET /bills/{id}` (`BillRestController`) retournant la facture agrégée avec le client et les produits associés.
+- Endpoint `POST /bills` pour la création et `POST /bills/{id}/payments` pour enregistrer un paiement de démonstration.
 
 `GET http://localhost:8888/BILLING-SERVICE/bills/1` :
 
@@ -145,11 +198,11 @@ Configuration chargée depuis le dépôt GitHub (`GET http://localhost:9999/cust
 
 ### Client Front-End (Angular)
 
-Non inclus dans ce dépôt. L'ensemble des APIs back-end est exposé derrière la passerelle `http://localhost:8888` pour intégration avec un client Angular.
+Le frontend dans `frontend/` permet de créer des clients, des produits et des factures, de consulter une facture et d’enregistrer un paiement de démonstration. Voir le [README du frontend](frontend/README.md) pour le lancement d’Angular seul.
 
 ---
 
-## Démarrage
+## Démarrage manuel sans Docker
 
 Lancer les services dans l'ordre suivant :
 

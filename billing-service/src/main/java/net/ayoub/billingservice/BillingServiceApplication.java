@@ -13,6 +13,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.context.annotation.Bean;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Collection;
 import java.util.Date;
@@ -30,21 +31,18 @@ public class BillingServiceApplication {
     CommandLineRunner commandLineRunner(BillRepository billRepository,
                                         ProductItemRepository productItemRepository,
                                         CustomerRestClient customerRestClient,
-                                        ProductRestClient productRestClient){
+                                        ProductRestClient productRestClient,
+                                        TransactionTemplate transactionTemplate) {
 
         return args -> {
+            if (billRepository.count() > 0) {
+                return;
+            }
             Collection<Customer> customers = customerRestClient.getAllCustomers().getContent();
             Collection<Product> products = productRestClient.getAllProducts().getContent();
 
-            customers.forEach(customer -> {
-                System.out.println("====================");
-                System.out.println("ID    : " + customer.getId());
-                System.out.println("Name  : " + customer.getName());
-                System.out.println("Email : " + customer.getEmail());
-            });
-
-
-            customers.forEach(customer -> {
+            Random random = new Random();
+            transactionTemplate.executeWithoutResult(status -> customers.forEach(customer -> {
                 Bill bill = Bill.builder()
                         .billingDate(new Date())
                         .customerId(customer.getId())
@@ -54,12 +52,12 @@ public class BillingServiceApplication {
                     ProductItem productItem = ProductItem.builder()
                             .bill(bill)
                             .productId(product.getId())
-                            .quantity(1+new Random().nextInt(10))
+                            .quantity(1 + random.nextInt(10))
                             .unitPrice(product.getPrice())
                             .build();
                     productItemRepository.save(productItem);
                 });
-            });
+            }));
         };
     }
 

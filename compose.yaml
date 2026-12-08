@@ -1,0 +1,159 @@
+name: ecom
+
+x-spring-build: &spring-build
+  context: .
+  dockerfile: Dockerfile.spring
+
+x-spring: &spring
+  restart: unless-stopped
+  stop_grace_period: 30s
+
+x-health: &health
+  interval: 5s
+  timeout: 4s
+  start_period: 30s
+  retries: 20
+
+x-eureka-client: &eureka-client
+  SPRING_APPLICATION_JSON: '{"eureka":{"client":{"service-url":{"defaultZone":"http://discovery-service:8761/eureka/"}}}}'
+  EUREKA_CLIENT_REGISTRYFETCHINTERVALSECONDS: 5
+  MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+
+x-business: &business
+  <<: *eureka-client
+  SPRING_CONFIG_IMPORT: configserver:http://config-service:9999
+  SPRING_JPA_HIBERNATE_DDL_AUTO: update
+
+services:
+  discovery-service:
+    <<: *spring
+    build:
+      <<: *spring-build
+      args:
+        MODULE: discovery-service
+    environment:
+      EUREKA_SERVER_USEREADONLYRESPONSECACHE: "false"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8761/eureka/apps"]
+
+  config-service:
+    <<: *spring
+    build:
+      <<: *spring-build
+      args:
+        MODULE: Config-service
+    environment:
+      <<: *eureka-client
+      EUREKA_INSTANCE_HOSTNAME: config-service
+      SPRING_PROFILES_ACTIVE: native
+      SPRING_CLOUD_CONFIG_SERVER_NATIVE_SEARCHLOCATIONS: file:/config-repo/
+    volumes:
+      - ./config-repo:/config-repo:ro
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9999/customer-service/default"]
+
+  customer-service:
+    <<: *spring
+    build:
+      <<: *spring-build
+      args:
+        MODULE: customer-service
+    environment:
+      <<: *business
+      EUREKA_INSTANCE_HOSTNAME: customer-service
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/customers
+    volumes:
+      - customer-data:/data
+    depends_on:
+      config-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/actuator/health/readiness"]
+
+  inventory-service:
+    <<: *spring
+    build:
+      <<: *spring-build
+      args:
+        MODULE: inventory-service
+    environment:
+      <<: *business
+      EUREKA_INSTANCE_HOSTNAME: inventory-service
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/products
+    volumes:
+      - inventory-data:/data
+    depends_on:
+      config-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8083/actuator/health/readiness"]
+
+  billing-service:
+    <<: *spring
+    build:
+      <<: *spring-build
+      args:
+        MODULE: billing-service
+    environment:
+      <<: *business
+      EUREKA_INSTANCE_HOSTNAME: billing-service
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/bills
+      SERVICES_CUSTOMER_URL: http://customer-service:8082
+      SERVICES_INVENTORY_URL: http://inventory-service:8083
+    volumes:
+      - billing-data:/data
+    depends_on:
+      customer-service:
+        condition: service_healthy
+      inventory-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8084/actuator/health/readiness"]
+
+  gateway-service:
+    <<: *spring
+    build:
+      <<: *spring-build
+      args:
+        MODULE: gateway-service
+    environment:
+      <<: *eureka-client
+      EUREKA_INSTANCE_HOSTNAME: gateway-service
+    depends_on:
+      billing-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *health
+      test:
+        - CMD-SHELL
+        - wget -q -O /dev/null http://127.0.0.1:8888/actuator/health/readiness && wget -q -O /dev/null http://127.0.0.1:8888/customers && wget -q -O /dev/null http://127.0.0.1:8888/products
+
+  frontend:
+    restart: unless-stopped
+    build: ./frontend
+    environment:
+      GATEWAY_ADDRESS: gateway-service:8888
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      gateway-service:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      <<: *health
+      test:
+        - CMD-SHELL
+        - wget -q -O /dev/null http://127.0.0.1/ && wget -q -O /dev/null http://127.0.0.1/api/customers
+
+volumes:
+  customer-data:
+  inventory-data:
+  billing-data:

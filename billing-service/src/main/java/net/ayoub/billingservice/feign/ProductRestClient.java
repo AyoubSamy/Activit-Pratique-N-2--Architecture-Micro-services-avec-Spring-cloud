@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
 
-@FeignClient(name = "inventory-service")
+@FeignClient(name = "inventory-service", url = "${services.inventory.url:}")
 public interface ProductRestClient {
     @GetMapping("/api/products/{id}")
     Product getProductById(@PathVariable String id);

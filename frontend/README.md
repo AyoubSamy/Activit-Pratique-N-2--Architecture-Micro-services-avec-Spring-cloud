@@ -46,7 +46,7 @@ Ouvrez [http://localhost:4200](http://localhost:4200). Le proxy Angular retire `
 
 ## Déploiement Docker sur OCI
 
-Depuis `frontend/`, sur l’hôte Docker de la Gateway. Dans cet exemple, le réseau Docker existant s’appelle `ecom-net` et la Gateway est joignable sur ce réseau à l’adresse `gateway-service:8888`. Remplacez ces valeurs par le nom du réseau et l’adresse interne de votre déploiement.
+Le [Compose à la racine](../README.md#déploiement-docker-sur-une-vm-oci) lance la stack complète avec des volumes H2 persistants. Pour construire seulement le frontend, exécutez les commandes suivantes depuis `frontend/`, sur l’hôte Docker de la Gateway. Dans cet exemple, le réseau Docker existant s’appelle `ecom-net` et la Gateway est joignable sur ce réseau à l’adresse `gateway-service:8888`. Remplacez ces valeurs par le nom du réseau et l’adresse interne de votre déploiement.
 
 ```sh
 docker build -t ecom-frontend:1.0.0 .
@@ -71,4 +71,4 @@ Dans le navigateur, vérifiez que **Factures** est sélectionné à l’ouvertur
 
 - Build Angular de production réussi avec `npm run build`.
 - Les cinq JAR Spring ont été construits, puis démarrés localement avec Eureka et des bases H2 en mémoire. Le test Chromium à 360 px a créé un client, un produit et la facture n° 4 via la Gateway. Il a vérifié le refus d’une quantité supérieure au stock, le refus d’un client inconnu, le paiement et la conservation du statut après rechargement. Un deuxième appel de paiement a retourné la date du premier paiement.
-- La construction de l’image Nginx et le parcours sur OCI restent à vérifier. Le test local est passé par le proxy de développement Angular.
+- L’image Angular/Nginx a été construite et le passage des appels vers la Gateway a été vérifié dans Docker. Le déploiement sur OCI reste à vérifier.

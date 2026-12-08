@@ -1,0 +1,15 @@
+FROM maven:3.9-eclipse-temurin-21 AS build
+ARG MODULE
+WORKDIR /build
+COPY ${MODULE}/pom.xml ./pom.xml
+COPY ${MODULE}/src ./src
+RUN --mount=type=cache,target=/root/.m2,sharing=locked \
+    mvn -B -ntp -Dmaven.test.skip=true package && cp target/*.jar /service.jar
+
+FROM eclipse-temurin:21-jre-alpine
+RUN addgroup -S -g 10001 spring && adduser -S -D -u 10001 -G spring spring \
+    && mkdir -p /app /data && touch /data/.keep && chown -R spring:spring /data
+WORKDIR /app
+COPY --from=build /service.jar /app/service.jar
+USER spring
+ENTRYPOINT ["java", "-jar", "/app/service.jar"]
