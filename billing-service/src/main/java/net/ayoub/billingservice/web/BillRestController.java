@@ -1,32 +1,34 @@
 package net.ayoub.billingservice.web;
 
 import net.ayoub.billingservice.entities.Bill;
-import net.ayoub.billingservice.feign.CustomerRestClient;
-import net.ayoub.billingservice.feign.ProductRestClient;
-import net.ayoub.billingservice.repository.BillRepository;
-import net.ayoub.billingservice.repository.ProductItemRepository;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RestController;
+import net.ayoub.billingservice.service.BillingService;
+import net.ayoub.billingservice.service.BillingService.BillRequest;
+import net.ayoub.billingservice.service.BillingService.Payment;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
+@RequestMapping("/bills")
 public class BillRestController {
-    @Autowired
-    private BillRepository billRepository;
-    @Autowired
-    private ProductItemRepository productItemRepository;
-    @Autowired
-    private CustomerRestClient customerRestClient;
-    @Autowired
-    private ProductRestClient productRestClient;
-    @GetMapping(path = "/bills/{id}")
-    public Bill getBill(@PathVariable Long id){
-        Bill bill = billRepository.findById(id).get();
-        bill.setCustomer(customerRestClient.getCustomerById(bill.getCustomerId()));
-        bill.getProductItems().forEach(productItem -> {
-            productItem.setProduct(productRestClient.getProductById(productItem.getProductId()));
-        });
-        return bill;
+    private final BillingService billing;
+
+    public BillRestController(BillingService billing) {
+        this.billing = billing;
+    }
+
+    @GetMapping("/{id}")
+    public Bill getBill(@PathVariable long id) {
+        return billing.getBill(id);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public Bill createBill(@RequestBody BillRequest request) {
+        return billing.createBill(request);
+    }
+
+    @PostMapping("/{id}/payments")
+    public Payment payBill(@PathVariable long id) {
+        return billing.payBill(id);
     }
 }

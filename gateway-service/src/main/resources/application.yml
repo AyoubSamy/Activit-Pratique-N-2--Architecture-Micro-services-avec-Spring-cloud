@@ -8,7 +8,17 @@ spring:
               uri: lb://CUSTOMER-SERVICE
               predicates:
                 Path= /customers/**
+              filters:
+                - PrefixPath=/api
             - id: r2
               uri: lb://INVENTORY-SERVICE
               predicates:
                 Path= /products/**
+              filters:
+                - PrefixPath=/api
+            - id: billing-api
+              uri: lb://BILLING-SERVICE
+              predicates:
+                - Path=/BILLING-SERVICE/bills,/BILLING-SERVICE/bills/**
+              filters:
+                - StripPrefix=1

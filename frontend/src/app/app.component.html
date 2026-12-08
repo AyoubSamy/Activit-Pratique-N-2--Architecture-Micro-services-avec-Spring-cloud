@@ -1,0 +1,208 @@
+<header class="site-header">
+  <div class="shell">
+    <h1>E-commerce</h1>
+    <nav aria-label="Rubriques">
+      @for (tab of tabs; track tab.id) {
+        <button type="button" [attr.aria-pressed]="activeTab() === tab.id" (click)="selectTab(tab.id)">
+          {{ tab.label }}
+        </button>
+      }
+    </nav>
+  </div>
+</header>
+
+<main class="shell">
+  @switch (activeTab()) {
+    @case ('customers') {
+      <section aria-labelledby="customers-title">
+        <h2 id="customers-title">Clients</h2>
+        <h3>Nouveau client</h3>
+        <form class="editor" ngNativeValidate (ngSubmit)="saveCustomer()">
+          <label class="field">Nom <input name="name" [(ngModel)]="customerForm.name" maxlength="255" required></label>
+          <label class="field">E-mail <input name="email" type="email" [(ngModel)]="customerForm.email" maxlength="255" required></label>
+          <button class="primary" type="submit" [disabled]="customerSave().status === 'loading'">Créer le client</button>
+        </form>
+        <ng-container [ngTemplateOutlet]="feedback" [ngTemplateOutletContext]="{ $implicit: customerSave() }" />
+        @let result = customers();
+        @if (result.status === 'ready' && result.data.items.length) {
+          <table aria-label="Liste des clients">
+            <thead><tr><th scope="col">Nom</th><th scope="col">E-mail</th></tr></thead>
+            <tbody>
+              @for (customer of result.data.items; track customer.id) {
+                <tr><td>{{ customer.name }}</td><td>{{ customer.email }}</td></tr>
+              }
+            </tbody>
+          </table>
+        }
+        <ng-container [ngTemplateOutlet]="listStatus"
+          [ngTemplateOutletContext]="{ result, resource: 'customers', empty: 'Aucun client.' }" />
+      </section>
+    }
+    @case ('products') {
+      <section aria-labelledby="products-title">
+        <h2 id="products-title">Produits</h2>
+        <h3>Nouveau produit</h3>
+        <form class="editor" ngNativeValidate (ngSubmit)="saveProduct()">
+          <label class="field">Nom <input name="name" [(ngModel)]="productForm.name" maxlength="255" required></label>
+          <label class="field small">Prix <input name="price" type="number" min="0" step="0.01" [(ngModel)]="productForm.price" required></label>
+          <label class="field small">Stock <input name="quantity" type="number" min="0" max="2147483647" step="1" [(ngModel)]="productForm.quantity" required></label>
+          <button class="primary" type="submit" [disabled]="productSave().status === 'loading'">Créer le produit</button>
+        </form>
+        <ng-container [ngTemplateOutlet]="feedback" [ngTemplateOutletContext]="{ $implicit: productSave() }" />
+        @let result = products();
+        @if (result.status === 'ready' && result.data.items.length) {
+          <table aria-label="Liste des produits">
+            <thead><tr><th scope="col">Nom</th><th scope="col" class="number">Prix</th><th scope="col" class="number">Stock</th></tr></thead>
+            <tbody>
+              @for (product of result.data.items; track product.id) {
+                <tr>
+                  <td>{{ product.name }}</td>
+                  <td class="number">{{ product.price | number:'1.2-2' }}</td>
+                  <td class="number">{{ product.quantity | number }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+        <ng-container [ngTemplateOutlet]="listStatus"
+          [ngTemplateOutletContext]="{ result, resource: 'products', empty: 'Aucun produit.' }" />
+      </section>
+    }
+    @case ('bills') {
+      <section aria-labelledby="bills-title">
+        <h2 id="bills-title">Factures</h2>
+        <div class="bill-actions">
+          <form (ngSubmit)="searchBill()">
+            <label class="field">Identifiant de la facture
+              <input id="bill-id" name="billId" type="text" inputmode="numeric"
+                placeholder="Ex. 1" [(ngModel)]="billId" [readOnly]="billBusy()" required>
+            </label>
+            <button type="submit" [disabled]="billBusy()">Rechercher</button>
+          </form>
+          <button class="primary" type="button" [attr.aria-expanded]="showBillForm"
+            [disabled]="billBusy()" (click)="toggleBillForm()">
+            {{ showBillForm ? 'Fermer le formulaire' : 'Nouvelle facture' }}
+          </button>
+        </div>
+        @if (showBillForm) {
+          @let options = billOptions();
+          <div class="bill-editor">
+            @if (options.status === 'error') {
+              <p class="message error" role="status">{{ options.message }}</p>
+              <button type="button" (click)="loadBillOptions()">Réessayer</button>
+            } @else if (options.status === 'loading') {
+              <p class="message" role="status">Chargement des clients et des produits…</p>
+            } @else if (options.status === 'ready' && options.data.customers.length && options.data.products.length) {
+              <form class="bill-form" ngNativeValidate (ngSubmit)="saveBill()">
+                <div class="field">
+                  <label for="bill-customer">Client</label>
+                  <select id="bill-customer" name="customer" [(ngModel)]="selectedCustomer" required>
+                    <option [ngValue]="null" disabled>Choisir un client</option>
+                    @for (customer of options.data.customers; track customer.id) {
+                      <option [ngValue]="customer.id">{{ customer.name }} ({{ customer.email }})</option>
+                    }
+                  </select>
+                </div>
+                @for (line of billLines; track line; let index = $index) {
+                  <div class="line-fields">
+                    <div class="field">
+                      <label [for]="'bill-product-' + index">Produit {{ index + 1 }}</label>
+                      <select [id]="'bill-product-' + index" [name]="'product-' + index" [(ngModel)]="line.productId" required>
+                        <option value="" disabled>Choisir un produit</option>
+                        @for (product of options.data.products; track product.id) {
+                          <option [value]="product.id">{{ product.name }} · stock {{ product.quantity }}</option>
+                        }
+                      </select>
+                    </div>
+                    <label class="field small">Quantité
+                      <input [name]="'quantity-' + index" type="number" min="1" max="2147483647" step="1" [(ngModel)]="line.quantity" required>
+                    </label>
+                    @if (billLines.length > 1) {
+                      <button type="button" [attr.aria-label]="'Retirer la ligne ' + (index + 1)" (click)="removeBillLine(index)">Retirer</button>
+                    }
+                  </div>
+                }
+                <div class="line-fields">
+                  <button type="button" (click)="addBillLine()">Ajouter une ligne</button>
+                  <button class="primary" type="submit" [disabled]="billBusy()">Créer la facture</button>
+                </div>
+              </form>
+            } @else if (options.status === 'ready') {
+              <p class="message">Créez au moins un client et un produit pour établir une facture.</p>
+            }
+          </div>
+        }
+        <ng-container [ngTemplateOutlet]="feedback" [ngTemplateOutletContext]="{ $implicit: billSave() }" />
+        @let result = bill();
+        <div role="status">
+          @if (result.status === 'loading') {
+            <p class="message">Chargement…</p>
+          } @else if (result.status === 'error') {
+            <p class="message error">{{ result.message }}</p>
+          } @else if (result.status === 'ready') {
+            <h3>Facture n° {{ result.data.id }}</h3>
+            <p class="customer"><strong>{{ result.data.customer.name }}</strong> <span>{{ result.data.customer.email }}</span></p>
+            @if (result.data.productItems.length) {
+              <table aria-label="Lignes de la facture">
+                <thead><tr><th scope="col">Produit</th><th scope="col" class="number">Quantité</th><th scope="col" class="number">Prix unitaire</th></tr></thead>
+                <tbody>
+                  @for (item of result.data.productItems; track item.id) {
+                    <tr>
+                      <td>{{ item.product.name }}</td>
+                      <td class="number">{{ item.quantity | number }}</td>
+                      <td class="number">{{ item.unitPrice | number:'1.2-2' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <p class="message">Aucune ligne de facture.</p>
+            }
+            <div class="bill-summary">
+              <strong>Total {{ billTotal() | number:'1.2-2' }}</strong>
+              @if (result.data.paidAt) {
+                <span class="paid">Payée</span>
+              } @else {
+                <button class="primary" type="button" [disabled]="billBusy()" (click)="payBill()">Payer (démo)</button>
+              }
+            </div>
+            <ng-container [ngTemplateOutlet]="feedback" [ngTemplateOutletContext]="{ $implicit: payment() }" />
+          }
+        </div>
+      </section>
+    }
+  }
+</main>
+
+<ng-template #feedback let-state>
+  <div role="status">
+    @if (state.status === 'loading') {
+      <p class="message">Enregistrement…</p>
+    } @else if (state.status === 'error') {
+      <p class="message error">{{ state.message }}</p>
+    } @else if (state.status === 'ready') {
+      <p class="message">{{ state.data }}</p>
+    }
+  </div>
+</ng-template>
+
+<ng-template #listStatus let-result="result" let-resource="resource" let-empty="empty">
+  <div role="status">
+    @if (result.status === 'loading') {
+      <p class="message">Chargement…</p>
+    } @else if (result.status === 'error') {
+      <p class="message error">{{ result.message }}</p>
+    } @else if (result.status === 'ready' && !result.data.items.length) {
+      <p class="message">{{ empty }}</p>
+    }
+  </div>
+  @if (result.status === 'ready' && result.data.page; as page) {
+    @if (page.totalPages > 1) {
+      <nav class="pagination" aria-label="Pagination">
+        <button type="button" [disabled]="page.number === 0" (click)="loadPage(resource, page.number - 1)">Précédente</button>
+        <span>Page {{ page.number + 1 }} sur {{ page.totalPages }}</span>
+        <button type="button" [disabled]="page.number + 1 >= page.totalPages" (click)="loadPage(resource, page.number + 1)">Suivante</button>
+      </nav>
+    }
+  }
+</ng-template>
